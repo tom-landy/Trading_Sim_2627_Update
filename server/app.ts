@@ -3,7 +3,7 @@ import http from 'node:http';
 import path from 'node:path';
 import express, { type NextFunction, type Request, type Response } from 'express';
 import { Server as SocketIOServer } from 'socket.io';
-import type Database from 'better-sqlite3';
+import type { DatabaseSync } from 'node:sqlite';
 import { loadConfig, type AppConfig } from './config.js';
 import { openDatabase } from './db/database.js';
 import { createAuthMiddleware } from './middleware/auth.js';
@@ -18,7 +18,7 @@ export interface AppInstance {
   app: express.Express;
   httpServer: http.Server;
   io: SocketIOServer;
-  db: Database.Database;
+  db: DatabaseSync;
   gameService: GameService;
   config: AppConfig;
   close: () => Promise<void>;

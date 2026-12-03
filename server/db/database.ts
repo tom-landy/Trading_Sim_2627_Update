@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
-import Database from 'better-sqlite3';
+import { DatabaseSync } from 'node:sqlite';
 import {
   ROUND_SHAPE_ORDER,
   type GameMeta,
@@ -81,7 +81,7 @@ export function defaultMeta(): GameMeta {
   };
 }
 
-export function openDatabase(dbPath: string): Database.Database {
+export function openDatabase(dbPath: string): DatabaseSync {
   if (dbPath !== ':memory:') {
     const dir = path.dirname(dbPath);
     if (!fs.existsSync(dir)) {
@@ -89,9 +89,11 @@ export function openDatabase(dbPath: string): Database.Database {
     }
   }
 
-  const db = new Database(dbPath);
-  db.pragma('journal_mode = WAL');
-  db.pragma('foreign_keys = ON');
+  const db = new DatabaseSync(dbPath);
+  if (dbPath !== ':memory:') {
+    db.exec('PRAGMA journal_mode = WAL;');
+  }
+  db.exec('PRAGMA foreign_keys = ON;');
 
   db.exec(`
     CREATE TABLE IF NOT EXISTS meta (
@@ -188,7 +190,7 @@ export function openDatabase(dbPath: string): Database.Database {
   return db;
 }
 
-function seedIfEmpty(db: Database.Database): void {
+function seedIfEmpty(db: DatabaseSync): void {
   const existingMeta = db.prepare('SELECT id FROM meta WHERE id = 1').get();
   if (!existingMeta) {
     const m = defaultMeta();

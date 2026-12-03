@@ -1,4 +1,4 @@
-import type Database from 'better-sqlite3';
+import type { DatabaseSync } from 'node:sqlite';
 import {
   ALLOWED_SHAPE_KINDS,
   ROUND_SHAPE_ORDER,
@@ -60,10 +60,24 @@ function extractUploadId(flagUrl: string): string | null {
 }
 
 export class GameService {
-  constructor(private readonly db: Database.Database) {
+  constructor(private readonly db: DatabaseSync) {
     // Ensure shape prices match the active round on boot
     const meta = this.getMeta();
     this.applyRoundPrices(meta.currentRound || 1);
+  }
+
+  private tx<T>(fn: () => T): () => T {
+    return () => {
+      this.db.exec('BEGIN IMMEDIATE');
+      try {
+        const result = fn();
+        this.db.exec('COMMIT');
+        return result;
+      } catch (err) {
+        this.db.exec('ROLLBACK');
+        throw err;
+      }
+    };
   }
 
   private touchUpdatedAt(): string {
@@ -443,7 +457,7 @@ export class GameService {
       decidedBy: '',
     };
 
-    const txn = this.db.transaction(() => {
+    const txn = this.tx(() => {
       this.db
         .prepare(`
           INSERT INTO banker_requests (id, team_id, team_name, action, amount, note, status, requested_at, decided_at, decided_by)
@@ -476,7 +490,7 @@ export class GameService {
   }
 
   approveBankerRequest(requestId: string): BankerRequest {
-    const run = this.db.transaction(() => {
+    const run = this.tx(() => {
       const row = this.db.prepare('SELECT * FROM banker_requests WHERE id = ?').get(requestId) as
         | Record<string, unknown>
         | undefined;
@@ -527,7 +541,7 @@ export class GameService {
   }
 
   rejectBankerRequest(requestId: string): BankerRequest {
-    const run = this.db.transaction(() => {
+    const run = this.tx(() => {
       const row = this.db.prepare('SELECT * FROM banker_requests WHERE id = ?').get(requestId) as
         | Record<string, unknown>
         | undefined;
@@ -614,7 +628,7 @@ export class GameService {
     if (!roundRow) return false;
 
     const prices = pricesFromRoundRow(roundRow);
-    const txn = this.db.transaction(() => {
+    const txn = this.tx(() => {
       const updateShape = this.db.prepare('UPDATE shapes SET price = ? WHERE kind = ?');
       for (const kind of ROUND_SHAPE_ORDER) {
         updateShape.run(prices[kind], kind);
@@ -703,7 +717,7 @@ export class GameService {
     const created: TeamRecord[] = [];
     let skipped = 0;
 
-    const run = this.db.transaction(() => {
+    const run = this.tx(() => {
       const insert = this.db.prepare(
         'INSERT INTO teams (id, name, flag_url, pin, cash, accepted, rejected, traded, created_at) VALUES (?, ?, ?, ?, 0, 0, 0, 0, ?)',
       );
@@ -759,7 +773,7 @@ export class GameService {
     const nextPin =
       input.pin !== undefined && String(input.pin).trim() ? String(input.pin).trim() : team.pin;
 
-    const run = this.db.transaction(() => {
+    const run = this.tx(() => {
       if (nextFlagUrl !== team.flagUrl) {
         this.removeUploadIfLocal(team.flagUrl);
       }
@@ -780,7 +794,7 @@ export class GameService {
     const team = this.getTeamById(teamId);
     if (!team) throw new HttpError(404, 'Team not found');
 
-    const run = this.db.transaction(() => {
+    const run = this.tx(() => {
       this.removeUploadIfLocal(team.flagUrl);
       this.db.prepare("UPDATE teams SET flag_url = '' WHERE id = ?").run(teamId);
       this.touchUpdatedAt();
@@ -801,7 +815,7 @@ export class GameService {
       throw new HttpError(400, 'amount must be a non-zero number');
     }
 
-    const run = this.db.transaction(() => {
+    const run = this.tx(() => {
       this.db.prepare('UPDATE teams SET cash = cash + ? WHERE id = ?').run(amount, teamId);
       this.insertTransaction({
         type: 'manual_adjustment',
@@ -821,7 +835,7 @@ export class GameService {
     const team = this.getTeamById(teamId);
     if (!team) throw new HttpError(404, 'Team not found');
 
-    const run = this.db.transaction(() => {
+    const run = this.tx(() => {
       this.removeUploadIfLocal(team.flagUrl);
       this.db.prepare('DELETE FROM teams WHERE id = ?').run(teamId);
       this.db.prepare('DELETE FROM transactions WHERE team_id = ?').run(teamId);
@@ -959,7 +973,7 @@ export class GameService {
     const total = accepted * shape.price;
     const note = typeof input.note === 'string' ? input.note.trim() : '';
 
-    const run = this.db.transaction(() => {
+    const run = this.tx(() => {
       this.db
         .prepare(
           'UPDATE teams SET cash = cash + ?, accepted = accepted + ?, rejected = rejected + ?, traded = traded + ? WHERE id = ?',
@@ -993,7 +1007,7 @@ export class GameService {
     const announcement =
       trimmed || `Buzzer #${nextCount}: Stop and listen for instructions.`;
 
-    const run = this.db.transaction(() => {
+    const run = this.tx(() => {
       this.db
         .prepare('UPDATE meta SET paused = 1, buzzer_count = ?, announcement = ?, updated_at = ? WHERE id = 1')
         .run(nextCount, announcement, nowIso());
@@ -1008,7 +1022,7 @@ export class GameService {
     const trimmed = typeof message === 'string' ? message.trim() : '';
     const announcement = trimmed || 'Trading resumed. Continue building and selling.';
 
-    const run = this.db.transaction(() => {
+    const run = this.tx(() => {
       this.db
         .prepare('UPDATE meta SET paused = 0, announcement = ?, updated_at = ? WHERE id = 1')
         .run(announcement, nowIso());
@@ -1027,7 +1041,7 @@ export class GameService {
     const winner = ranked[0];
     const announcement = `Winner reveal: ${winner.name} with £${winner.cash.toLocaleString()}!`;
 
-    const run = this.db.transaction(() => {
+    const run = this.tx(() => {
       this.db
         .prepare(
           'UPDATE meta SET reveal_winner = 1, winner_team_id = ?, winner_name = ?, announcement = ?, updated_at = ? WHERE id = 1',
@@ -1055,7 +1069,7 @@ export class GameService {
     const currentMeta = this.getMeta();
     const ts = nowIso();
 
-    const run = this.db.transaction(() => {
+    const run = this.tx(() => {
       this.db.prepare('DELETE FROM transactions').run();
       this.db.prepare('DELETE FROM banker_requests').run();
 
@@ -1143,7 +1157,7 @@ export class GameService {
       throw new HttpError(400, 'Invalid backup snapshot format');
     }
 
-    const run = this.db.transaction(() => {
+    const run = this.tx(() => {
       this.db.prepare('DELETE FROM transactions').run();
       this.db.prepare('DELETE FROM banker_requests').run();
       this.db.prepare('DELETE FROM teams').run();

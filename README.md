@@ -6,7 +6,7 @@ A modernized, real-time classroom trading simulation platform built for Bexhill 
 
 - **Frontend:** React 19, TypeScript, Vite, Tailwind CSS v4, React Router, Lucide Icons
 - **Backend:** Modular Express + Socket.IO (room-authenticated), TypeScript
-- **Database:** Embedded SQLite (`better-sqlite3`, WAL mode) — zero external database cost, with uploaded/drawn team flags stored inside SQLite and 1-click JSON Backup/Restore in Admin.
+- **Database:** Node.js built-in SQLite (`node:sqlite`, WAL mode) — zero native compilation and zero external database cost, with uploaded/drawn team flags stored inside SQLite and 1-click JSON Backup/Restore in Admin.
 - **Testing:** Vitest + Supertest
 
 ## Views
