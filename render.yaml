@@ -1,0 +1,14 @@
+services:
+  - type: web
+    name: bexhill-trading-sim
+    runtime: node
+    plan: free
+    buildCommand: npm ci && npm run build
+    startCommand: npm start
+    envVars:
+      - key: ADMIN_PASSWORD
+        sync: false
+      - key: BANKER_PASSWORD
+        sync: false
+      - key: NODE_ENV
+        value: production
